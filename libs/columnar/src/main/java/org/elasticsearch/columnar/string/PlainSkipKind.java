@@ -46,6 +46,7 @@ interface PlainSkipKind {
             case BloomSkip.ESCAPES_ID -> BloomSkip.ESCAPES;
             case BloomSkip.SEGMENT_ID -> BloomSkip.SEGMENT;
             case IntervalSkip.ID -> IntervalSkip.INSTANCE;
+            case HashSkip.ID -> HashSkip.INSTANCE;
             default -> throw new IllegalArgumentException("unknown plain skip kind [" + id + "]");
         };
     }

@@ -35,6 +35,9 @@ import org.elasticsearch.columnar.substrate.ChunkCodec;
  * @param membershipBitsPerValue bits a plain column spends per value on a Bloom filter of each compressed chunk, which a
  *                     term query uses to skip chunks that cannot hold the term; zero writes none. A column with a bounds
  *                     skip index does not write one, as a column has one skip region
+ * @param membershipHashTagBits tag bits of each entry of a hash table of chunks that a column with a segment filter writes
+ *                     instead of its filters where intervals do not serve it; zero writes the filters. A lookup then reads one
+ *                     bucket of the table, not a filter of each group of chunks
  */
 public record StringColumnOptions(
     DictionaryPolicy dictionary,
@@ -45,8 +48,35 @@ public record StringColumnOptions(
     boolean enableSkipIndex,
     boolean enablePlainSkipIndex,
     int membershipBitsPerValue,
-    boolean membershipSegmentFilter
+    boolean membershipSegmentFilter,
+    int membershipHashTagBits
 ) {
+
+    /** Options with no hash table of chunks. */
+    public StringColumnOptions(
+        DictionaryPolicy dictionary,
+        SummaryPolicy summary,
+        ChunkCodec chunkCodec,
+        Sizes sizes,
+        boolean singleValued,
+        boolean enableSkipIndex,
+        boolean enablePlainSkipIndex,
+        int membershipBitsPerValue,
+        boolean membershipSegmentFilter
+    ) {
+        this(
+            dictionary,
+            summary,
+            chunkCodec,
+            sizes,
+            singleValued,
+            enableSkipIndex,
+            enablePlainSkipIndex,
+            membershipBitsPerValue,
+            membershipSegmentFilter,
+            0
+        );
+    }
 
     /** Options with no segment-wide membership filter. */
     public StringColumnOptions(
@@ -291,6 +321,11 @@ public record StringColumnOptions(
         if (membershipBitsPerValue < 0) {
             throw new IllegalArgumentException("membershipBitsPerValue must not be negative, got " + membershipBitsPerValue);
         }
+        if (membershipHashTagBits < 0 || membershipHashTagBits > HashSkip.MAX_TAG_BITS) {
+            throw new IllegalArgumentException(
+                "membershipHashTagBits must be in [0, " + HashSkip.MAX_TAG_BITS + "], got " + membershipHashTagBits
+            );
+        }
     }
 
     /**
@@ -308,7 +343,8 @@ public record StringColumnOptions(
             enableSkipIndex,
             enablePlainSkipIndex,
             membershipBitsPerValue,
-            membershipSegmentFilter
+            membershipSegmentFilter,
+            membershipHashTagBits
         );
     }
 
@@ -323,7 +359,8 @@ public record StringColumnOptions(
             enableSkipIndex,
             enablePlainSkipIndex,
             membershipBitsPerValue,
-            membershipSegmentFilter
+            membershipSegmentFilter,
+            membershipHashTagBits
         );
     }
 
@@ -338,7 +375,8 @@ public record StringColumnOptions(
             enableSkipIndex,
             enablePlainSkipIndex,
             membershipBitsPerValue,
-            membershipSegmentFilter
+            membershipSegmentFilter,
+            membershipHashTagBits
         );
     }
 
@@ -353,7 +391,8 @@ public record StringColumnOptions(
             enableSkipIndex,
             enablePlainSkipIndex,
             membershipBitsPerValue,
-            membershipSegmentFilter
+            membershipSegmentFilter,
+            membershipHashTagBits
         );
     }
 
@@ -368,7 +407,8 @@ public record StringColumnOptions(
             false,
             enablePlainSkipIndex,
             membershipBitsPerValue,
-            membershipSegmentFilter
+            membershipSegmentFilter,
+            membershipHashTagBits
         );
     }
 
@@ -382,7 +422,8 @@ public record StringColumnOptions(
             enableSkipIndex,
             enablePlainSkipIndex,
             membershipBitsPerValue,
-            membershipSegmentFilter
+            membershipSegmentFilter,
+            membershipHashTagBits
         );
     }
 
@@ -397,7 +438,8 @@ public record StringColumnOptions(
             enableSkipIndex,
             enablePlainSkipIndex,
             membershipBitsPerValue,
-            membershipSegmentFilter
+            membershipSegmentFilter,
+            membershipHashTagBits
         );
     }
 
@@ -412,7 +454,28 @@ public record StringColumnOptions(
             enableSkipIndex,
             enablePlainSkipIndex,
             membershipBitsPerValue,
-            membershipSegmentFilter
+            membershipSegmentFilter,
+            membershipHashTagBits
+        );
+    }
+
+    /**
+     * These options for a field whose plain column, where its intervals do not serve it, writes a hash table of chunks with
+     * tags of {@code membershipHashTagBits} bits instead of its filters; zero for the filters. It takes effect only with a
+     * segment filter, which is the mode that chooses between intervals and filters.
+     */
+    public StringColumnOptions withMembershipHashTable(int membershipHashTagBits) {
+        return new StringColumnOptions(
+            dictionary,
+            summary,
+            chunkCodec,
+            sizes,
+            singleValued,
+            enableSkipIndex,
+            enablePlainSkipIndex,
+            membershipBitsPerValue,
+            membershipSegmentFilter,
+            membershipHashTagBits
         );
     }
 }

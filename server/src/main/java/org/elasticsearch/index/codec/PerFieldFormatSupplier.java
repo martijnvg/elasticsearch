@@ -409,6 +409,18 @@ public class PerFieldFormatSupplier {
         private static final int ID_BLOOM_FILTER_BITS_PER_VALUE = 16;
         /** A present id decodes one chunk, so these are small: 200k updates took 8 s at 8KB, against 11 s at 16KB and 67 s at 128KB. */
         private static final ChunkBounds ID_PLAIN_CHUNKS = new ChunkBounds(8 * 1024, Integer.MAX_VALUE / 2);
+        /**
+         * PROTOTYPE: the tag bits of a hash table of chunks that the {@code _id} column writes in place of its Bloom filters, read once
+         * from the system property {@code es.columnar_id_hash_tag_bits}. Zero, the default, keeps the filters. Intervals still win where
+         * they rule out well. This is a switch for benchmarks, not a setting.
+         */
+        private static final int ID_HASH_TAG_BITS = idHashTagBits();
+
+        private static int idHashTagBits() {
+            final String value = System.getProperty("es.columnar_id_hash_tag_bits");
+            return value == null ? 0 : Integer.parseInt(value);
+        }
+
         private static final ChunkBounds VECTORDB_PLAIN_CHUNKS = new ChunkBounds(VECTORDB_MAX_CHUNK_BYTES, VECTORDB_MAX_VALUES_PER_CHUNK);
         /** Escaped values are reached one at a time, so they are chunked no larger than the values. */
         private static final ChunkBounds VECTORDB_ESCAPE_CHUNKS = new ChunkBounds(VECTORDB_MAX_CHUNK_BYTES, VECTORDB_MAX_VALUES_PER_CHUNK);
@@ -561,7 +573,8 @@ public class PerFieldFormatSupplier {
                             sizes.slotCountsBlockSize(),
                             sizes.lengthBlockSize()
                         )
-                    );
+                    )
+                    .withMembershipHashTable(ID_HASH_TAG_BITS);
             }
             if (mapperService.getIndexSettings().getMode() != IndexMode.VECTORDB_COLUMNAR) {
                 return options;

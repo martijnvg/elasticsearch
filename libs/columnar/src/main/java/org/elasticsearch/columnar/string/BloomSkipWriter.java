@@ -37,6 +37,8 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
     private final int bitsPerValue;
     private final boolean escapes;
     private final MembershipFilterBuilder segment;
+    /** The hash table that stands in for the filters, or null where the filters are written. */
+    private final HashTableBuilder table;
     private final IntervalSkipWriter intervals;
     private final BytesRefBuilder previous = new BytesRefBuilder();
     private long[] hashes = new long[256];
@@ -77,7 +79,8 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
         int bitsPerValue,
         long numValues,
         boolean escapes,
-        boolean segmentFilter
+        boolean segmentFilter,
+        int hashTagBits
     ) {
         this.directory = directory;
         this.context = context;
@@ -85,14 +88,16 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
         this.numValues = numValues;
         this.bitsPerValue = bitsPerValue;
         this.escapes = escapes;
+        // The table needs no filter of all the values, and takes the place of every filter.
+        this.table = segmentFilter && escapes == false && hashTagBits > 0 ? new HashTableBuilder(hashTagBits) : null;
         // Every value goes to the filter as it arrives, so the slots bound its size and none is kept; an unknown count has no bound.
-        this.segment = segmentFilter && escapes == false && numValues > 0
+        this.segment = segmentFilter && escapes == false && numValues > 0 && table == null
             ? new MembershipFilterBuilder(
                 MembershipFilterBuilder.filterBytes(numValues, Math.max(8, bitsPerValue / 2), BloomSkip.SEGMENT_MAX_BYTES),
                 numValues
             )
             : null;
-        this.intervals = segment == null ? null : new IntervalSkipWriter();
+        this.intervals = segment == null && table == null ? null : new IntervalSkipWriter();
     }
 
     @Override
@@ -128,6 +133,8 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
             addHash(lastHash);
             if (segment != null) {
                 segment.add(lastHash);
+            }
+            if (intervals != null) {
                 intervals.addLast();
             }
             lastAdded = true;
@@ -157,7 +164,7 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
             flush();
             flushGroup();
             if (intervals != null) {
-                final long total = filtersLength + groupsLength + segment.filterBytes();
+                final long total = table != null ? table.bytes(written) : filtersLength + groupsLength + segment.filterBytes();
                 StringColumnMetadata.Plain.Skipper skipper = intervals.finishIfWorthwhile(total, skipIndex);
                 if (skipper != null) {
                     return skipper;
@@ -169,6 +176,9 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
                         return skipper;
                     }
                 }
+            }
+            if (table != null) {
+                return finishTable(skipIndex);
             }
             final IndexOutput groupsStaged = groupsOutput;
             groupsOutput = null;
@@ -238,6 +248,17 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
             directoryName = null;
             filtersName = null;
         }
+    }
+
+    /** Appends the directory of the entries, then the hash table, and returns where they went. */
+    private StringColumnMetadata.Plain.Skipper finishTable(IndexOutput skipIndex) throws IOException {
+        final IndexOutput directoryStaged = directoryOutput;
+        directoryOutput = null;
+        IOUtils.close(directoryStaged);
+        final long offset = skipIndex.getFilePointer();
+        append(directoryName, skipIndex);
+        final long payload = table.writeTo(skipIndex, written);
+        return new StringColumnMetadata.Plain.Skipper(HashSkip.ID, offset, written, payload);
     }
 
     /** Appends the offsets and the small filters of the entries, and returns the bytes they take. */
@@ -353,8 +374,10 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
         if (directoryOutput == null) {
             directoryOutput = directory.createTempOutput(dataName, "columnar-plain-membership-directory", context);
             directoryName = directoryOutput.getName();
-            filtersOutput = directory.createTempOutput(dataName, "columnar-plain-membership-filters", context);
-            filtersName = filtersOutput.getName();
+            if (table == null) {
+                filtersOutput = directory.createTempOutput(dataName, "columnar-plain-membership-filters", context);
+                filtersName = filtersOutput.getName();
+            }
         }
         Arrays.sort(hashes, 0, hashCount);
         int distinct = 0;
@@ -362,6 +385,19 @@ final class BloomSkipWriter implements PlainSkipKind.Writer {
             if (i == 0 || hashes[i] != hashes[i - 1]) {
                 hashes[distinct++] = hashes[i];
             }
+        }
+        if (table != null) {
+            for (int i = 0; i < distinct; i++) {
+                table.add(hashes[i], written);
+            }
+            if (intervals.active()) {
+                writeLightFilter(distinct);
+            }
+            intervals.endEntry(pendingSlot, pendingDoc, table.bytes(written + 1));
+            directoryOutput.writeLong(pendingSlot);
+            directoryOutput.writeInt(pendingDoc);
+            written++;
+            return;
         }
         final int filterBytes = MembershipFilterBuilder.filterBytes(distinct, bitsPerValue);
         final MembershipFilterBuilder filter = new MembershipFilterBuilder(filterBytes, distinct);

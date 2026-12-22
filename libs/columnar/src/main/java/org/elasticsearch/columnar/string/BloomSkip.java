@@ -79,10 +79,16 @@ final class BloomSkip implements PlainSkipKind {
 
     private final byte id;
     private final int bitsPerValue;
+    private final int hashTagBits;
 
     private BloomSkip(byte id, int bitsPerValue) {
+        this(id, bitsPerValue, 0);
+    }
+
+    private BloomSkip(byte id, int bitsPerValue, int hashTagBits) {
         this.id = id;
         this.bitsPerValue = bitsPerValue;
+        this.hashTagBits = hashTagBits;
     }
 
     /** Whether {@code kind} is one of the regions of filters. */
@@ -100,6 +106,14 @@ final class BloomSkip implements PlainSkipKind {
         return new BloomSkip(SEGMENT_ID, bitsPerValue);
     }
 
+    /**
+     * The kind that chooses between intervals and filters as {@link #forWritingWithSegmentFilter} does, but writes a
+     * {@link HashSkip} table with tags of {@code hashTagBits} bits where it would write the filters.
+     */
+    static BloomSkip forWritingWithHashTable(int bitsPerValue, int hashTagBits) {
+        return new BloomSkip(SEGMENT_ID, bitsPerValue, hashTagBits);
+    }
+
     /** The kind that writes the filters of the escaped values of a dictionary column. */
     static BloomSkip forWritingEscapes(int bitsPerValue) {
         return new BloomSkip(ESCAPES_ID, bitsPerValue);
@@ -115,7 +129,7 @@ final class BloomSkip implements PlainSkipKind {
         if (bitsPerValue == 0) {
             throw new IllegalStateException("a kind made for reading has no bits per value to write with");
         }
-        return new BloomSkipWriter(directory, context, dataName, bitsPerValue, numValues, id == ESCAPES_ID, id == SEGMENT_ID);
+        return new BloomSkipWriter(directory, context, dataName, bitsPerValue, numValues, id == ESCAPES_ID, id == SEGMENT_ID, hashTagBits);
     }
 
     @Override

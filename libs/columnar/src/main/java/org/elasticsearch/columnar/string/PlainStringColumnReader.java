@@ -61,6 +61,14 @@ public final class PlainStringColumnReader extends StringColumnReader {
     }
 
     /**
+     * The id of the skip region's kind and its bytes, as {@code kind:bytes}, or {@code none}. PROTOTYPE: for a benchmark to
+     * check which region the writer chose.
+     */
+    public String skipRegionDescription() {
+        return skipper == null ? "none" : skipper.kind() + ":" + skipper.regionLength();
+    }
+
+    /**
      * The ranks the ends of a match can lie in, from the chunks the region does not rule out. The chunks it keeps are
      * one run, the first holds the lower end or sits just before it, and the last holds the upper end.
      */

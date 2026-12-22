@@ -394,6 +394,9 @@ public final class StringColumnWriter {
         if (filtersChunks == false) {
             return PlainSkipKind.forWriting();
         }
+        if (options.membershipSegmentFilter() && options.membershipHashTagBits() > 0) {
+            return BloomSkip.forWritingWithHashTable(options.membershipBitsPerValue(), options.membershipHashTagBits());
+        }
         return options.membershipSegmentFilter()
             ? BloomSkip.forWritingWithSegmentFilter(options.membershipBitsPerValue())
             : BloomSkip.forWriting(options.membershipBitsPerValue());

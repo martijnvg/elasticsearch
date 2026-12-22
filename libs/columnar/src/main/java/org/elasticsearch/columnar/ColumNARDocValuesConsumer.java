@@ -147,6 +147,10 @@ final class ColumNARDocValuesConsumer extends DocValuesConsumer {
         if (options.membershipSegmentFilter() && writeVersion.onOrAfter(FormatVersion.VERSION_MEMBERSHIP_SEGMENT_FILTER) == false) {
             options = options.withMembershipSegmentFilter(false);
         }
+        // PROTOTYPE: the hash table has no format version of its own yet, so it rides on the segment filter's version.
+        if (options.membershipHashTagBits() > 0 && writeVersion.onOrAfter(FormatVersion.VERSION_MEMBERSHIP_SEGMENT_FILTER) == false) {
+            options = options.withMembershipHashTable(0);
+        }
         return options;
     }
 
